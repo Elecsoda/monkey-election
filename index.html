@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>猴子选举模拟器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 强制 10 列显示的尺寸适配 */
+        .ballot {
+            perspective: 1000px;
+            width: 26px; 
+            height: 26px;
+            transition: transform 0.3s;
+            transform-style: preserve-3d;
+            user-select: none;
+            cursor: pointer;
+        }
+        
+        @media (min-width: 375px) {
+            .ballot { width: 30px; height: 30px; }
+        }
+
+        @media (min-width: 640px) {
+            .ballot { width: 40px; height: 40px; }
+        }
+
+        .ballot-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.4s;
+            transform-style: preserve-3d;
+        }
+
+        .is-up .ballot-inner {
+            transform: rotateY(180deg);
+        }
+
+        .ballot-front, .ballot-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 3px;
+            font-weight: bold;
+            font-size: 0.6rem;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+        }
+
+        @media (min-width: 640px) {
+            .ballot-front, .ballot-back { font-size: 0.9rem; border-radius: 4px; }
+        }
+
+        .ballot-front { background-color: #4b5563; color: #d1d5db; border: 1px solid #374151; }
+        .ballot-back { background-color: #ef4444; color: white; transform: rotateY(180deg); }
+
+        .highlight {
+            outline: 2px solid #fbbf24;
+            z-index: 10;
+            transform: scale(1.1);
+            box-shadow: 0 0 5px #fbbf24;
+        }
+
+        /* 极致紧凑的滚动条 */
+        main::-webkit-scrollbar { width: 3px; }
+        main::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen overflow-hidden font-sans text-gray-900 flex flex-col">
+    
+    <!-- 顶部标题与控制区 -->
+    <header class="bg-white shadow-sm border-b px-2 py-1 flex-shrink-0 z-40">
+        <div class="max-w-xl mx-auto flex flex-col gap-1">
+            <!-- 标题 -->
+            <h1 class="text-center text-sm font-black text-gray-800 tracking-wider">猴子选举模拟器</h1>
+            
+            <!-- 数量与速度控制 -->
+            <div class="flex items-center justify-between gap-3 px-1">
+                <div class="flex items-center gap-1 flex-1">
+                    <span class="text-[9px] font-bold text-gray-400">数量</span>
+                    <input type="range" id="ballotSlider" min="1" max="200" value="41" class="flex-1 h-1 bg-gray-200 rounded-lg appearance-none accent-blue-500">
+                    <input type="number" id="ballotCount" value="41" min="1" max="200" 
+                           class="w-8 text-center text-[10px] font-bold bg-transparent outline-none">
+                </div>
+                <div class="flex items-center gap-1 flex-1">
+                    <span class="text-[9px] font-bold text-gray-400">速度</span>
+                    <input type="range" id="speedRange" min="100" max="1000" value="850" class="flex-1 h-1 bg-gray-200 rounded-lg appearance-none accent-red-500">
+                </div>
+            </div>
+
+            <!-- 状态与主按钮 -->
+            <div class="flex items-center justify-between gap-2 px-1">
+                <div class="flex-1 truncate">
+                    <span id="monkeyAction" class="text-[9px] font-black text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">就绪</span>
+                </div>
+                <div class="flex gap-1">
+                    <button id="startBtn" class="px-2 py-0.5 bg-green-500 text-white rounded font-bold text-[10px] active:scale-95 transition">自动</button>
+                    <button id="stepBtn" class="px-2 py-0.5 bg-blue-500 text-white rounded font-bold text-[10px] active:scale-95 transition">下一步</button>
+                    <button id="resetBtn" class="px-2 py-0.5 bg-gray-200 text-gray-600 rounded font-bold text-[10px] active:scale-95 transition">重置</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 选票主显示区 -->
+    <main class="flex-grow overflow-y-auto p-1 bg-gray-50 flex flex-col items-center">
+        <div class="w-full max-w-[450px]">
+            <!-- 强制 10 列 -->
+            <div id="gridContainer" class="grid grid-cols-10 gap-0.5 sm:gap-1.5 justify-items-center content-start py-2">
+                <!-- 动态生成 -->
+            </div>
+            
+            <div id="resultPanel" class="hidden my-2 p-2 bg-red-50 border border-red-100 rounded text-center">
+                <div id="resultText" class="text-red-600 font-bold text-[10px]"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 底部固定详情栏与版权 -->
+    <footer class="bg-white border-t border-gray-200 shadow-lg flex-shrink-0 z-40">
+        <!-- 详情显示 -->
+        <div class="p-2 min-h-[50px] flex items-center justify-center border-b border-gray-100">
+            <div id="detailDisplay" class="w-full text-center px-2">
+                <p class="text-gray-400 text-[10px] italic">点击选票查看约数详情</p>
+            </div>
+        </div>
+        <!-- 版权信息 -->
+        <div class="py-1 text-center bg-gray-50">
+            <p class="text-[9px] font-medium text-gray-400 tracking-widest">@孙维刚教育研究院</p>
+        </div>
+    </footer>
+
+    <script>
+        const gridContainer = document.getElementById('gridContainer');
+        const ballotCountInput = document.getElementById('ballotCount');
+        const ballotSlider = document.getElementById('ballotSlider');
+        const startBtn = document.getElementById('startBtn');
+        const stepBtn = document.getElementById('stepBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const monkeyAction = document.getElementById('monkeyAction');
+        const speedRange = document.getElementById('speedRange');
+        const resultPanel = document.getElementById('resultPanel');
+        const resultText = document.getElementById('resultText');
+        const detailDisplay = document.getElementById('detailDisplay');
+
+        let isRunning = false;
+        let currentMonkey = 0;
+        let ballotStates = [];
+
+        function initGrid() {
+            const count = Math.min(parseInt(ballotCountInput.value) || 41, 200);
+            gridContainer.innerHTML = '';
+            ballotStates = new Array(count).fill(false);
+            
+            for (let i = 1; i <= count; i++) {
+                const div = document.createElement('div');
+                div.id = `ballot-${i}`;
+                div.className = 'ballot';
+                div.innerHTML = `
+                    <div class="ballot-inner">
+                        <div class="ballot-front">${i}</div>
+                        <div class="ballot-back">${i}</div>
+                    </div>
+                `;
+                div.addEventListener('click', () => showInfo(i));
+                gridContainer.appendChild(div);
+            }
+            monkeyAction.textContent = '就绪';
+            resultPanel.classList.add('hidden');
+            detailDisplay.innerHTML = '<p class="text-gray-400 text-[10px] italic">点击选票查看约数详情</p>';
+        }
+
+        function showInfo(num) {
+            const divisors = [];
+            for (let i = 1; i <= num; i++) {
+                if (num % i === 0) divisors.push(i);
+            }
+
+            const divisorTags = divisors.map(d => 
+                `<span class="inline-block px-1.5 py-0.5 m-0.5 bg-blue-50 text-blue-600 border border-blue-100 rounded text-[9px] font-bold">${d}</span>`
+            ).join('');
+
+            detailDisplay.innerHTML = `
+                <div class="animate-in fade-in slide-in-from-bottom-1 duration-300">
+                    <p class="text-[9px] font-bold text-gray-500 mb-0.5">选票 <span class="text-blue-600 text-xs">${num}</span> 的约数：</p>
+                    <div class="flex flex-wrap justify-center overflow-y-auto max-h-[25px]">${divisorTags}</div>
+                </div>
+            `;
+        }
+
+        async function runStep() {
+            const count = ballotStates.length;
+            if (currentMonkey >= count) return false;
+
+            currentMonkey++;
+            monkeyAction.textContent = `当前: ${currentMonkey} 的倍数`;
+
+            for (let i = 1; i <= count; i++) {
+                if (i % currentMonkey === 0) {
+                    const el = document.getElementById(`ballot-${i}`);
+                    if (el) {
+                        el.classList.add('highlight');
+                        ballotStates[i-1] = !ballotStates[i-1];
+                        if (ballotStates[i-1]) el.classList.add('is-up');
+                        else el.classList.remove('is-up');
+                        
+                        if (count < 60) await new Promise(r => setTimeout(r, 15));
+                        setTimeout(() => el.classList.remove('highlight'), 250);
+                    }
+                }
+            }
+            
+            if (currentMonkey >= count) {
+                finishSimulation();
+                return false;
+            }
+            return true;
+        }
+
+        async function startAuto() {
+            if (isRunning) { stopAuto(); return; }
+
+            isRunning = true;
+            startBtn.textContent = '暂停';
+            startBtn.classList.replace('bg-green-500', 'bg-yellow-500');
+            stepBtn.disabled = true;
+            stepBtn.classList.add('opacity-50');
+
+            while (isRunning) {
+                const canContinue = await runStep();
+                if (!canContinue) break;
+                const waitTime = Math.max(5, 1100 - parseInt(speedRange.value));
+                await new Promise(r => setTimeout(r, waitTime));
+            }
+            if (currentMonkey >= ballotStates.length) stopAuto();
+        }
+
+        function stopAuto() {
+            isRunning = false;
+            startBtn.textContent = (currentMonkey >= ballotStates.length) ? '完成' : '自动';
+            startBtn.classList.replace('bg-yellow-500', 'bg-green-500');
+            stepBtn.disabled = currentMonkey >= ballotStates.length;
+            stepBtn.classList.remove('opacity-50');
+            if (currentMonkey >= ballotStates.length) startBtn.disabled = true;
+        }
+
+        function finishSimulation() {
+            const winners = [];
+            ballotStates.forEach((state, index) => { if (state) winners.push(index + 1); });
+            resultPanel.classList.remove('hidden');
+            resultText.innerHTML = `正面号码：${winners.join(', ')}`;
+            monkeyAction.textContent = '完成';
+        }
+
+        function resetSimulation() {
+            isRunning = false;
+            currentMonkey = 0;
+            initGrid();
+            startBtn.textContent = '自动';
+            startBtn.disabled = false;
+            startBtn.classList.replace('bg-yellow-500', 'bg-green-500');
+            stepBtn.disabled = false;
+            stepBtn.classList.remove('opacity-50');
+        }
+
+        startBtn.addEventListener('click', startAuto);
+        stepBtn.addEventListener('click', async () => { if (!isRunning) await runStep(); });
+        resetBtn.addEventListener('click', resetSimulation);
+
+        ballotCountInput.addEventListener('change', () => {
+            let val = Math.min(Math.max(parseInt(ballotCountInput.value) || 1, 1), 200);
+            ballotCountInput.value = val;
+            ballotSlider.value = val;
+            resetSimulation();
+        });
+        ballotSlider.addEventListener('input', () => {
+            ballotCountInput.value = ballotSlider.value;
+            resetSimulation();
+        });
+
+        window.onload = initGrid;
+    </script>
+</body>
+</html>
